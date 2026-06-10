@@ -1,0 +1,51 @@
+menu "Auto-Director"
+
+    config ADF_UNIT_ID
+        string "Unit ID (A or B)"
+        default "A"
+
+    config ADF_WIFI_SSID
+        string "WiFi SSID"
+        default "changeme"
+
+    config ADF_WIFI_PASSWORD
+        string "WiFi password"
+        default "changeme"
+
+    config ADF_HOST_IP
+        string "Host IP for UDP reports"
+        default "192.168.1.100"
+
+    config ADF_HOST_PORT
+        int "Host UDP port"
+        default 8830
+
+    config ADF_SAMPLE_RATE_HZ
+        int "Audio sample rate (Hz, must match XMOS firmware)"
+        default 16000
+        help
+            Stock satellite1_firmware_bypass outputs 16000. 48000 requires
+            the XMOS-side decimator change described in xmos/README.md.
+
+    config ADF_CHANNELS
+        int "Mic channels (2=stock bypass E/W, 4=Spike #1b N/S/E/W)"
+        range 2 4
+        default 2
+
+    config ADF_MIC_SPACING_MM
+        int "Opposite-mic spacing (mm) — MEASURE on the HAT in Spike #1"
+        default 60
+
+    config ADF_PIN_I2S_BCLK
+        int "I2S BCLK GPIO (verify against schematic)"
+        default 9
+
+    config ADF_PIN_I2S_WS
+        int "I2S WS/LRCLK GPIO (verify against schematic)"
+        default 45
+
+    config ADF_PIN_I2S_DIN
+        int "I2S DIN GPIO (audio from XMOS; verify against schematic)"
+        default 10
+
+endmenu

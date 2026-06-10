@@ -15,12 +15,14 @@ audio HAT, and a **4-mic far-field array**. The XU316 stock firmware does AEC/NS
 mic to the S3) and compute the bearing ourselves on the S3. GCC-PHAT DoA on the S3 with
 esp-dsp is a proven pattern.
 
-> **Reality check (verified against vendor docs/repo):** only **2 of the 4 mics are
-> supported by current XMOS firmware** — 4-mic support is a *future, vendor-controlled*
-> upgrade with no committed date. The bypass variant's raw channel count over I2S/TDM is
-> **unconfirmed and likely 2 today**, and bypass means **no AEC/NS/AGC** (raw = noisier).
-> Treat **2-mic + front-back disambiguation as the shipping target**; 4-mic is upside, not
-> a milestone we can schedule.
+> **Reality check (verified against vendor docs + firmware source):** stock XMOS firmware
+> uses only **2 of the 4 mics** (East/West) — but repo inspection shows the limitation is
+> **config, not hardware**: the PDM port (`XS1_PORT_4D`, DDR mode) already captures all four
+> mics (North/South/East/West); the build simply maps `MIC_MAPPING "4, 5"` (E,W) into a
+> 2-channel pipeline and discards N/S. Enabling 4-mic raw is a **bounded firmware change we
+> own** (mic mapping + count + 4-ch transport to the S3), not a wait on the vendor. Bypass
+> mode (`appconfPIPELINE_BYPASS=1`) skips AEC/NS/AGC (raw = noisier). Ship-target remains
+> 2-mic + front-back disambiguation; 4-mic is a planned spike, not a dependency.
 
 ## Decisions (confirmed with user)
 - **DoA runs on each satellite** (GCC-PHAT on its own mics) → no cross-device clock sync.
@@ -48,8 +50,8 @@ bearing, *not* a second talker — the host treats it as such.
 1. **XMOS bring-up / raw-audio tap** — flash the Satellite1-XMOS raw-stream variant so the
    XU316 outputs raw per-mic channels; ESP32-S3 reads them over **I2S in TDM mode**
    (`i2s_channel_init_std/tdm_mode`, ESP-IDF I2S driver). Start with the 2 active mics;
-   design the slot config for 4 (TDM, 4×32-bit slots) as cheap insurance, but do **not**
-   schedule 4-mic accuracy — it is gated on a vendor firmware release (see reality check).
+   design the slot config for 4 (TDM, 4×32-bit slots) from day one — the 4-mic XMOS rebuild
+   is Spike #1b (our change, see reality check), so the S3 side should be 4-ch-ready.
    Spike #1 must first **confirm how many raw channels actually arrive and at what rate**,
    and **measure the inter-mic spacing** (needed to predict angular resolution, below).
    Control/handshake to the XU316 (SPI/UART per Satellite1 schematics) — **hardware spike #1**.
@@ -69,8 +71,8 @@ bearing, *not* a second talker — the host treats it as such.
 4. **DoA estimator** — **GCC-PHAT** via **esp-dsp** FFT (`dsps_fft2r`/`dsps_fft4r`): FFT both
    channels, whiten cross power spectrum, IFFT, parabolic-interpolate the peak → sub-sample
    TDOA → bearing angle. (2 mics → 1 axis w/ front-back ambiguity, fine for wall mount.)
-   Emit top-1 (optionally top-2) peak. **4 mics → unambiguous 2D is upside, not a scheduled
-   milestone** — it requires vendor 4-mic XMOS firmware that does not yet exist. Achievable
+   Emit top-1 (optionally top-2) peak. **4 mics (N/S/E/W compass pairs) → unambiguous 2D
+   azimuth** via two orthogonal GCC-PHAT pairs — enabled by the Spike #1b rebuild. Achievable
    angular accuracy is a function of **mic spacing × sample rate** (both pinned in Spike #1),
    so compute the theoretical resolution before committing to the ±5–10° target.
 5. **Smoothing/hysteresis** — temporal median + dead-band so the bearing (and thus the camera)
@@ -117,12 +119,18 @@ geometry.
    reaction; tune frame size / hop.
 4. **Auto-cal distance** — one-way chirp ToF needs clock sync the units lack; rely on manual
    distance entry (or round-trip echo timing), with auto-cal handling bearing/orientation.
-5. **4-mic dependency** — unambiguous DoA depends on a vendor 4-mic XMOS release with **no
-   committed date**; treat 2-mic + front-back disambiguation as the shipping target.
+5. **4-mic enablement** — all 4 mics are already captured by the XMOS mic-array hardware
+   (4-bit DDR PDM port); enabling them is a firmware change in our control: set
+   `MIC_MAPPING "0, 1, 4, 5"` + `MIC_ARRAY_CONFIG_MIC_COUNT=4` in the bypass build and
+   widen the XMOS→S3 transport to 4 channels (two I2S DOUT lines exist). Compile/flash
+   needs the XMOS XTC toolchain + hardware — treat as **Spike #1b**. Until validated,
+   2-mic + front-back disambiguation remains the shipping target.
 
 ## Build order
 1. Spike #1: raw audio from XU316 → S3 over I2S/TDM (single unit, dump to host, eyeball it).
    **Pin down channel count + mic spacing + rate here** — everything downstream depends on it.
+   Spike #1b: rebuild `satellite1_firmware_bypass` with 4-mic mapping (`{0,1,4,5}`) and
+   confirm 4 raw channels reach the S3; fall back to stock 2-ch bypass if blocked.
 2. Single-unit DoA: VAD + GCC-PHAT, live bearing readout, accuracy bench test.
 3. Networking + report protocol to a stub host logger.
 4. Smoothing/hysteresis tuning with real conversation.
